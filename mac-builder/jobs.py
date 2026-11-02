@@ -141,6 +141,25 @@ def strip_ansi(text: str) -> str:
     return ANSI_RE.sub("", text)
 
 
+# test.sh runs the HustlerCore swift tests before xcodebuild and prints the
+# result in this shape ("[test] HustlerCore: 140 tests passed").
+HUSTLERCORE_RE = re.compile(r"^\[test\] (HustlerCore: .+)$")
+
+
+def hustlercore_state(tail: str) -> str | None:
+    """The HustlerCore result test.sh printed, or None when it did not run.
+
+    The Hustler scheme has no test action, so this line is the only real test
+    result /test can report. The last one wins, because the script re-prints it
+    after the "no test action" message so it lands in the tail.
+    """
+    for line in reversed(strip_ansi(tail).splitlines()):
+        match = HUSTLERCORE_RE.match(line.strip())
+        if match:
+            return match.group(1).strip()[:100]
+    return None
+
+
 def format_elapsed(seconds: float | None) -> str:
     """Compact elapsed time for Discord: 9s, 4m12s, 1h02m."""
     if seconds is None:
@@ -1111,12 +1130,18 @@ class JobRunner:
             max_tail=120,
         )
         tail = "\n".join(outcome.tail[-40:])
-        if kind == "test" and outcome.code == 78:
-            state = "unavailable (scheme has no test action)"
-            return state, tail, None
         if outcome.timed_out:
             state = "timed out"
             return state, tail, False
+        core = hustlercore_state(tail) if kind == "test" else None
+        if core:
+            # HustlerCore's swift test ran inside test.sh. Exit 78 still means
+            # the app scheme has no test action and is not a failure; a failing
+            # swift test exits with its own code and fails the stage.
+            return core, tail, outcome.code in (0, 78)
+        if kind == "test" and outcome.code == 78:
+            state = "unavailable (scheme has no test action)"
+            return state, tail, None
         state = "passed" if outcome.code == 0 else f"failed (exit {outcome.code})"
         return state, tail, outcome.code == 0
 

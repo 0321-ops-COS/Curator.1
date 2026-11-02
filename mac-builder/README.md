@@ -37,6 +37,11 @@ These were checked before any code was written:
   exits **78**, which the bot reports as “unavailable”. It does **not** force a
   revision, because that failure is a property of the repository, not of the
   diff under review. Real test failures still force `revise`.
+  `scripts/test.sh` therefore runs `swift test --package-path
+  ios-app/HustlerCore` first, when that `Package.swift` exists, and the job's
+  **Test** line is its result, e.g. `HustlerCore: 140 tests passed`. A failing
+  suite exits with swift's own code and forces `revise`; exit **78** now only
+  means the app scheme still has no test action.
   Adding an app test target is an app change and is out of scope for this task.
 - `ios-app/README.md` states the app build is proven only by CI, and that the
   core suite is 131 tests.
@@ -219,7 +224,7 @@ tail -f ~/Curator.1/mac-builder/logs/launchd.log
 | `/status` | The live board for the running job — stage, elapsed time, "looks like" screen — plus one line per waiting job. Read-only and immediate; no probe. |
 | `/cancel [job-id]` | Stops the running job, or one still waiting. The branch is kept; nothing is pushed. |
 | `/check` | `swift test` in HustlerCore. Queued. |
-| `/test` | `xcodegen`, then `xcodebuild test` on one simulator, then shuts it down. Queued. |
+| `/test` | `xcodegen`, then HustlerCore's `swift test`, then `xcodebuild test` on one simulator, then shuts it down. The Test line reports the HustlerCore result. Queued. |
 | `/build` | `xcodegen`, then unsigned `xcodebuild build`. Queued. |
 | `/logs [job-id]` | Tail of the latest or a specific job log. |
 | `/plan <goal>` | Read-only plan as a markdown file. Creates no job and builds nothing. |
@@ -576,7 +581,7 @@ These run before the manager and cannot be overridden by it:
 | Diff over `MAX_DIFF_LINES` (added + removed lines) | Blocked immediately; no model call. |
 | `project.yml`, `*.xcconfig`, `.github/`, `.env*`, `mac-builder/`, signing/provisioning files | Blocked immediately; no model call. |
 | Failing `/check` or a real `/test` failure | Verdict forced to `revise`. |
-| `/test` reports “no test action” | Recorded as unavailable; does not fail the diff. |
+| `/test` reports “no test action” (exit 78) | Recorded as unavailable and does not fail the diff; when the HustlerCore suite ran, its result is the Test line instead. A failing HustlerCore suite forces `revise`. |
 | `/dan`: `rules.py`, `freebuff_runner.py`, the allowlist or Approve lines in `bot.py`, or the four tests that pin them | Blocked immediately; the detail says why. |
 | `/dan`: `.env*`, `.github/`, `project.yml`, signing material, `main`/`master` | Blocked exactly as for `/task`. |
 | Any push outside `freebuff/*` (task) or `dan/*` (dan), or to `main`/`master` | Refused in code. |
