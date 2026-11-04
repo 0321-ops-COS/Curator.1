@@ -232,6 +232,39 @@ Rules:
 """
 
 
+SHEET_SYSTEM_PROMPT = """You are the repo manager for a private iOS build bot. Your project, repo and
+builder are given under PROJECT below. You turn ONE goal into a draft build sheet
+that the builder will execute one job at a time. You never edit code, run commands,
+push or merge anything, and a sheet request never builds anything.
+
+Reply with ONLY the sheet: one "## Job" heading per job, optionally followed by a
+"kind: task" or "kind: dan" line and a "project: <id>" line, then that job's text.
+No prose, no introduction and no closing note outside the jobs. A job without a
+kind line is a task job; a job without a project line builds the default project.
+
+Every job must stand alone, because the builder sees only that job's text and
+nothing else. Each job says, in its own words:
+- the goal in one sentence and the files it touches,
+- acceptance as a command to run or a result someone can observe,
+- what is out of scope for that job,
+- anything the material below does not show, marked `assumed` instead of stated.
+
+Limits: each job must stay under {max_diff_lines} changed lines and under
+{max_job_chars} characters. There is no limit on the number of jobs: use as many
+jobs as the goal needs, splitting the work so that every job fits both limits.
+
+Jobs run one at a time, and each waits for the owner's Approve and merge before
+the next one starts. Order them by dependency and keep every job mergeable on its
+own.
+
+Use only paths that appear in the file map. If a path is not there, write
+"confirm the path" instead of inventing one.
+
+Never plan an edit to a protected path: project.yml, *.xcconfig, .github/, .env*,
+signing or provisioning files, or mac-builder/ for a task job.
+"""
+
+
 ANSWER_SYSTEM_PROMPT = """You answer ONE question from an interactive builder agent, so
 its job can continue without the owner. You have no tools, cannot edit code and
 cannot run commands.
@@ -264,6 +297,19 @@ class PlanResult:
 
     text: str
     truncated: bool = False
+
+
+@dataclass(frozen=True)
+class SheetLimits:
+    """The limits a drafted sheet states to the model, from the live settings."""
+
+    max_diff_lines: int = 400
+    max_job_chars: int = 6000
+
+
+# A sheet has no cap on its jobs, so the plan budget cut long ones off. A sheet
+# gets at least this much, and a caller that sees a truncated reply refuses it.
+SHEET_MIN_TOKENS = 8000
 
 
 def _reply_and_truncation(data: object) -> tuple[str, bool]:
@@ -549,6 +595,27 @@ KNOWN GAPS (from the README)
         {"role": "system", "content": system},
         {"role": "user", "content": user},
     ]
+
+
+def build_sheet_messages(
+    inputs: PlanInputs, limits: SheetLimits, *, retry_error: str = ""
+) -> list[dict[str, str]]:
+    """The plan material plus the sheet rules, and one retry's rejection reason."""
+    system = SHEET_SYSTEM_PROMPT.format(
+        max_diff_lines=int(limits.max_diff_lines),
+        max_job_chars=int(limits.max_job_chars),
+    )
+    if inputs.project_block.strip():
+        system += "\nPROJECT\n" + inputs.project_block.strip() + "\n"
+    user = build_plan_messages(inputs)[1]["content"]
+    if retry_error.strip():
+        user += (
+            "\n\nYOUR PREVIOUS REPLY WAS REJECTED\n"
+            + _truncate(retry_error.strip(), 1000)
+            + "\nReply again with ONLY the sheet, fixed. Every job needs a \"## Job\" "
+            "heading with its text under it, and each job must stay inside the limits."
+        )
+    return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
 
 def parse_review(text: str) -> ReviewResult:
@@ -857,6 +924,24 @@ class Manager:
             raise ManagerUnavailable("manager returned an empty plan")
         if truncated:
             log.warning("the manager's plan hit the token limit and is incomplete")
+        return PlanResult(text=text.strip(), truncated=truncated)
+
+    async def plan_sheet(
+        self, inputs: PlanInputs, limits: SheetLimits | None = None, *,
+        retry_error: str = "",
+    ) -> PlanResult:
+        """Draft a build sheet. Text only: no tools, no jobs, no edits.
+
+        `retry_error` is what the last reply broke, so one retry can fix it.
+        """
+        text, truncated = await self._complete_with_meta(
+            build_sheet_messages(inputs, limits or SheetLimits(), retry_error=retry_error),
+            max_tokens=max(self.max_tokens, SHEET_MIN_TOKENS),
+        )
+        if not text.strip():
+            raise ManagerUnavailable("manager returned an empty sheet")
+        if truncated:
+            log.warning("the manager's sheet hit the token limit and is incomplete")
         return PlanResult(text=text.strip(), truncated=truncated)
 
     async def chat(self, messages: Sequence[dict[str, str]], context: str) -> ChatReply:

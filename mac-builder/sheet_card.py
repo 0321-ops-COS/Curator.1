@@ -20,7 +20,20 @@ import roadmap
 log = logging.getLogger(__name__)
 DRAFT_FILE = "sheet-draft.json"
 FIELD_LIMIT = 4000  # a Discord modal text field
+PICKER_PAGE_SIZE = 25  # Discord's maximum for one select menu
 NO_DRAFT = "There is no draft sheet; it was queued, replaced or discarded."
+
+
+def sheet_text(steps: list[roadmap.Step]) -> str:
+    """The steps as a sheet, so a step's kind: and project: lines survive a rebuild."""
+    blocks: list[str] = []
+    for number, step in enumerate(steps, start=1):
+        lines = [f"## Job {number}", f"kind: {step.kind}"]
+        if step.project:
+            lines.append(f"project: {step.project}")
+        lines.append(step.text.strip())
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
 
 
 @dataclass
@@ -35,15 +48,14 @@ class Draft:
             raise roadmap.RoadmapError(f"job {index + 1} is no longer in the draft")
         if not text.strip():
             raise roadmap.RoadmapError("the job text is empty; use Remove job to drop it")
-        steps = [roadmap.Step(s.text, s.kind) for s in self.steps]
-        steps[index] = roadmap.Step(text.strip(), self.steps[index].kind)
-        self.steps = roadmap.parse("\n\n".join(
-            f"## Job {n}\nkind: {s.kind}\n{s.text.strip()}" for n, s in enumerate(steps, 1)))
+        steps = list(self.steps)
+        steps[index] = roadmap.Step(text.strip(), steps[index].kind, "",
+                                    steps[index].project)
+        self.steps = roadmap.parse(sheet_text(steps))
 
 
 def save(path: Path, draft: Draft) -> None:
-    sheet = "\n\n".join(f"## Job {n}\nkind: {s.kind}\n{s.text.strip()}"
-                        for n, s in enumerate(draft.steps, 1))
+    sheet = sheet_text(draft.steps)
     path.write_text(json.dumps({"sheet": sheet, "channel_id": draft.channel_id,
                                 "requester_id": draft.requester_id, "message_id": draft.message_id}), "utf-8")
 
@@ -57,11 +69,12 @@ def load(path: Path) -> Draft | None:
         return None
 
 
-async def post(bot, channel=None, *, note: str = "", active: bool = True, file=None) -> None:
+async def post(bot, channel=None, *, note: str = "", active: bool = True, file=None,
+               title: str = "Fix sheet draft") -> None:
     draft = bot._sheet_draft
     if draft is None:
         return
-    body = f"**Fix sheet draft** — {len(draft.steps)} job(s); nothing is queued."
+    body = f"**{title}** — {len(draft.steps)} job(s); nothing is queued."
     if note:
         body += "\n" + note
     if active:
@@ -71,12 +84,20 @@ async def post(bot, channel=None, *, note: str = "", active: bool = True, file=N
     if channel is None:
         return log.warning("no Discord channel for the draft sheet card")
     view = SheetCardView(bot) if active else discord.ui.View()
-    if draft.message_id:
+    if draft.message_id and file is None:
         try:
             await (await channel.fetch_message(draft.message_id)).edit(content=body, view=view)
             return
         except Exception:
             log.warning("could not edit the draft sheet card; posting a new one")
+    if draft.message_id and file is not None:
+        # A file cannot be added to an existing message: post a new card, and
+        # leave the old one with no buttons so two cards never act on one draft.
+        try:
+            await (await channel.fetch_message(draft.message_id)).edit(view=discord.ui.View())
+        except Exception:
+            log.warning("could not retire the old draft sheet card")
+        draft.message_id = 0
     try:
         message = await channel.send(body, file=file, view=view)
         draft.message_id = int(getattr(message, "id", 0) or 0)
@@ -157,7 +178,8 @@ class SheetCardView(discord.ui.View):
         draft = self.bot._sheet_draft
         if draft is None or not draft.steps:
             return await i.response.send_message(NO_DRAFT, ephemeral=True)
-        await i.response.send_message(f"Pick the job to {verb}:", view=JobPicker(self.bot, verb), ephemeral=True)
+        picker = JobPicker(self.bot, verb)
+        await i.response.send_message(picker.prompt(0), view=picker, ephemeral=True)
 
     @discord.ui.button(label="Preview", style=discord.ButtonStyle.secondary)
     async def preview(self, i: discord.Interaction, b: discord.ui.Button) -> None:
@@ -203,15 +225,56 @@ class SheetCardView(discord.ui.View):
 
 
 class JobPicker(discord.ui.View):
-    def __init__(self, bot, verb: str) -> None:
+    """The jobs to pick from, one page of 25 at a time.
+
+    A sheet has no cap on its jobs, and a select menu holds 25 options, so a
+    page is the only way job 26 and later stay reachable.
+    """
+
+    def __init__(self, bot, verb: str, page: int = 0) -> None:
         super().__init__(timeout=120)
         self.bot, self.verb = bot, verb
         steps = bot._sheet_draft.steps if bot._sheet_draft else []
-        select = discord.ui.Select(placeholder="Pick a job", options=[
-            discord.SelectOption(label=f"Job {n}: {' '.join(s.text.split())[:70]}", value=str(n - 1))
-            for n, s in enumerate(steps[:25], 1)])
-        select.callback = self._chosen
-        self.add_item(select)
+        self.pages = max(1, (len(steps) + PICKER_PAGE_SIZE - 1) // PICKER_PAGE_SIZE)
+        self.page = max(0, min(int(page), self.pages - 1))
+        start = self.page * PICKER_PAGE_SIZE
+        window = steps[start:start + PICKER_PAGE_SIZE]
+        if window:
+            select = discord.ui.Select(
+                placeholder=f"Pick a job ({start + 1}-{start + len(window)} of {len(steps)})",
+                options=[discord.SelectOption(
+                    label=f"Job {number}: {' '.join(step.text.split())[:70]}",
+                    value=str(number - 1))
+                    for number, step in enumerate(window, start=start + 1)])
+            select.callback = self._chosen
+            self.add_item(select)
+        else:
+            self.add_item(discord.ui.Button(label="No jobs", disabled=True))
+        if self.page > 0:
+            previous = discord.ui.Button(label="Previous", style=discord.ButtonStyle.secondary)
+            previous.callback = self._previous
+            self.add_item(previous)
+        if self.page + 1 < self.pages:
+            following = discord.ui.Button(label="Next", style=discord.ButtonStyle.secondary)
+            following.callback = self._following
+            self.add_item(following)
+
+    def prompt(self, page: int) -> str:
+        count = len(self.bot._sheet_draft.steps) if self.bot._sheet_draft else 0
+        return (f"Pick the job to {self.verb} ({count} job(s), page {page + 1} "
+                f"of {self.pages}):")
+
+    async def _turn(self, i: discord.Interaction, page: int) -> None:
+        if not await self.bot.require_allowed(i):
+            return
+        await i.response.edit_message(content=self.prompt(page),
+                                      view=JobPicker(self.bot, self.verb, page))
+
+    async def _previous(self, i: discord.Interaction) -> None:
+        await self._turn(i, self.page - 1)
+
+    async def _following(self, i: discord.Interaction) -> None:
+        await self._turn(i, self.page + 1)
 
     async def _chosen(self, i: discord.Interaction) -> None:
         if not await self.bot.require_allowed(i):

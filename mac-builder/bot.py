@@ -59,6 +59,7 @@ import rules  # noqa: E402
 import screens  # noqa: E402
 import selftest  # noqa: E402
 import sheet_card  # noqa: E402
+import sheet_plan  # noqa: E402
 import heartbeat
 import status_board  # noqa: E402
 import supervision  # noqa: E402
@@ -948,6 +949,13 @@ class MacBuilderBot(discord.Client):
         )
         self.tree.add_command(
             app_commands.Command(
+                name="plansheet",
+                description="Draft a read-only build sheet from a goal (creates no job)",
+                callback=self.cmd_plansheet,
+            )
+        )
+        self.tree.add_command(
+            app_commands.Command(
                 name="check",
                 description="Run swift test in HustlerCore on a branch (fast, queued)",
                 callback=self.cmd_check,
@@ -1372,6 +1380,15 @@ class MacBuilderBot(discord.Client):
             "claim is labelled verified or assumed.",
             file=discord.File(path, filename=path.name),
         )
+
+    # ------------------------------------------------------------- plansheet
+
+    @app_commands.describe(goal="The goal to turn into a draft build sheet; nothing is queued",
+                           project="Optional project id every job builds")
+    async def cmd_plansheet(self, interaction: discord.Interaction, goal: str,
+                            project: Optional[str] = None) -> None:
+        """Draft a read-only build sheet: no job, no approval, no push, no merge."""
+        await sheet_plan.run(self, interaction, goal, project)
 
     # ----------------------------------------------------------- fixed jobs
 

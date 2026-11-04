@@ -156,6 +156,7 @@ mac-builder/
   jobs.py             fixed-script execution + the Freebuff review pipeline
   manager.py          OpenAI-compatible review and planning chat (no tools)
   planner.py          `/plan`: gathers the context and writes the plan document
+  sheet_plan.py       `/plansheet`: gathers the same context and drafts a build sheet
   project_context.py  which repo/branch/project she builds, plus herself
   questions.py        the "Some questions for you" box: parse it, answer it
   screens.py          classifies any other screen: sign-in, rate limit, crash, ...
@@ -336,6 +337,7 @@ tail -f ~/Curator.1/mac-builder/logs/launchd.log
 | `/build` | `xcodegen`, then unsigned `xcodebuild build`. Queued. |
 | `/logs [job-id]` | Tail of the latest or a specific job log. |
 | `/plan <goal>` | Read-only plan as a markdown file. Creates no job and builds nothing. |
+| `/plansheet <goal> [project]` | Read-only: the manager drafts a `.md` build sheet from one goal and posts it on the draft card (title `Build sheet draft`), with the full sheet attached as `logs/plansheet-<stamp>.md`. The inputs are `/plan`'s (project block, recent job logs, file map, README gaps, same goal limit) and each `## Job` is one job with optional `kind: task`/`kind: dan` and `project: <id>` lines. Every job must be self-contained, stay under `MAX_DIFF_LINES` and 6000 characters, and there is no cap on the number of jobs. A reply with prose outside the jobs is refused, a reply cut off at the token limit is refused, and a sheet that fails `roadmap.parse` gets one retry with the error appended; if it still fails nothing is drafted and the raw reply is attached. An optional `project` names the project every job builds, and an unknown id is refused the way `/roadmap` refuses one. A job naming a protected path gets a warning in the card note, not a block. The card has the same buttons as `/audit`'s draft (Preview, Edit job, Remove job, Replace sheet, Approve and queue, Discard), the job picker pages 25 jobs at a time so every job stays reachable, and an existing draft is replaced with a note saying so. Nothing is queued, approved, pushed or merged. |
 | `/task <text>` | Fresh `freebuff/<short-id>` branch + worktree, Freebuff in tmux, then review. |
 | `/dan <text>` | Self-build: `dan/<job-id>` from a freshly fetched `origin/main` in her own checkout, Freebuff in tmux, Python checks instead of Xcode, then review. Approve pushes `dan/*` only. |
 | `/answer <number or text>` | Answers the question Freebuff is waiting on: an option number picks that option, anything else is typed as free text. |
@@ -683,6 +685,18 @@ arguments (never Discord input).
   Approve commits the worktree, pushes only `freebuff/<id>` and reports the
   commit. Reject pushes nothing. Only the gated `/merge` merges: every gate must
   pass, Hustler `main` is refused, and it is a dry run by default.
+- `/plansheet <goal> [project]` asks the manager for a draft build sheet instead of
+  prose: only `## Job` sections, each self-contained, under the live
+  `MAX_DIFF_LINES` and 6000 characters, ordered by dependency and mergeable on
+  its own, with no cap on the job count. It gathers exactly what `/plan`
+  gathers, prints the draft on the existing draft card, and saves the full sheet
+  as `logs/plansheet-<stamp>.md`; the card body keeps the true job count even
+  when it is clipped. A reply with prose outside the jobs, an unknown project or
+  a reply cut off at the token limit is refused in plain words without drafting.
+  A sheet `roadmap.parse` rejects is retried once with the error in front of the
+  model; if it fails again nothing is drafted and the raw reply is attached for
+  the owner to fix and send as a `/roadmap` sheet. Nothing is queued, approved,
+  pushed or merged.
 - `/plan <goal>` asks the manager for a plan in the owner's task-document shape:
   evidence, items in priority order, acceptance per item, out of scope, open
   decisions. It is given the project block, the tails and error lines of the
