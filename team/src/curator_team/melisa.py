@@ -32,7 +32,7 @@ import subprocess
 import sys
 import time
 
-from curator_team import dan_eta, fleet_accounts, freebuff_accounts, melisa_pull, one_list, signing, tiered_verify, windows_lane
+from curator_team import dan_eta, fleet_accounts, freebuff_accounts, melisa_pull, one_list, signing, slot_grouping, tiered_verify, windows_lane
 from curator_team.config import TeamSettings
 from curator_team.contracts import (
     Job,
@@ -2476,6 +2476,27 @@ class MelisaCoordinator:
         except Exception:
             return []
 
+    def _dispatch_state(self) -> dict:
+        """Shared Queue dispatch toggle, read before any claim.
+
+        Mac reads the toggle file beside the one list; Dell/Surface
+        read it over the signed bridge (mirrored locally, so a Mac
+        outage keeps a seen stop in force and an unseen state stops
+        fail-closed by name). Any read failure stops fail-closed:
+        a stop order must never lapse because its record broke.
+        """
+        try:
+            if self._host() == "mac" or not one_list.enabled():
+                return one_list.dispatch_state(self.settings.data_dir)
+            return self._one_list().dispatch_state()
+        except Exception as exc:
+            return {"enabled": False, "changed_by": "",
+                    "changed_at": "",
+                    "reason": (f"dispatch toggle unreadable "
+                               f"({type(exc).__name__}: {exc}); "
+                               "stopped fail-closed"),
+                    "source": "unknown"}
+
     def _dispatch_hold(self):
         """Owner stop / limbo: no new takes; reaps still run.
 
@@ -3548,6 +3569,50 @@ class MelisaCoordinator:
         except Exception as exc:
             return {"error": f"{type(exc).__name__}: {exc}"[:300]}
 
+    def _melisa_audit_cycle(self, host=None, *, sight=None):
+        """Jobs 820-825: Melisa's audit inside her own cycle.
+
+        Runs after five-tab sight and before the dispatch check, so it
+        works while dispatch is stopped. Cadence config defaults OFF
+        (Vincent Dec 16 2026; no 2-hour schedule restored); a shadow
+        cycle runs only on explicit one-shot request, writes a
+        Melisa-authored report (journal + ledger + artifact) with
+        source+age evidence, holds findings as deduped tasks without
+        touching the one list, and shadow-compares against an
+        independent re-read. Never raises, never orders Dan.
+        """
+        try:
+            from curator_team import melisa_audit_cycle
+
+            return melisa_audit_cycle.run_audit_cycle(
+                Path(self.settings.data_dir),
+                host=str(host or self._host()).lower(),
+                sight=sight if isinstance(sight, dict) else None)
+        except Exception as exc:
+            return {"kind": "melisa-audit-cycle", "ran": False,
+                    "state": "error",
+                    "reason": f"{type(exc).__name__}: {exc}"[:300]}
+
+    def _melisa_proof_validation_cycle(self, host=None):
+        """Dec 16 2026: Melisa combs proof-incomplete records.
+
+        One-shot request runs the validation pass (proven-live on
+        fresh qualifying proof only, retire duplicates/obsolete
+        named, needs-Dan batches held); otherwise held batches
+        promote on resume. Runs before the dispatch check so it
+        works while stopped; never orders Dan, never raises.
+        """
+        try:
+            from curator_team import melisa_proof_validation
+
+            return melisa_proof_validation.run_proof_validation_cycle(
+                Path(self.settings.data_dir),
+                host=str(host or self._host()).lower())
+        except Exception as exc:
+            return {"kind": "melisa-proof-validation", "ran": False,
+                    "state": "error",
+                    "reason": f"{type(exc).__name__}: {exc}"[:300]}
+
     def project_ledger(self):
         """Read the durable overall-project ledger (None when absent)."""
         try:
@@ -3856,6 +3921,56 @@ class MelisaCoordinator:
         # Job 746: Melisa sees all five 8765 tabs herself each cycle
         # (throttled read-only fetch) and writes gate evidence to the ledger.
         sight_cycle = self._five_tab_sight(host or self._host())
+        # Jobs 820-825: Melisa audit in her cycle (cadence OFF by
+        # config; shadow on explicit request). Audit-only: findings
+        # held deduped, queue untouched, runs while dispatch stopped.
+        audit_cycle = self._melisa_audit_cycle(
+            host or self._host(), sight=sight_cycle)
+        # Dec 16 2026: Melisa proof-validation comb / held batch
+        # promotion. Audit-only while stopped: queue untouched, no
+        # Dan ordered; batches promote when dispatch resumes.
+        proof_validation_cycle = self._melisa_proof_validation_cycle(
+            host or self._host())
+        # Dispatch toggle (Vincent Dec 16 2026): Queue Stop dispatching
+        # is honored before any claim on every device. Reaps/sweep
+        # above already ran and building Dan is undisturbed; no entry
+        # leaves the one list and no Dan is ordered while stopped.
+        dispatch = self._dispatch_state()
+        if not dispatch.get("enabled"):
+            host_name = str(host or self._host()).lower()
+            cap = self._slot_cap(host_name)
+            working_now = len(self._working_pane_sessions(host_name))
+            reason = (
+                f"dispatching stopped by "
+                f"{dispatch.get('changed_by') or 'owner'}"
+                f"{' at ' + str(dispatch.get('changed_at')) if dispatch.get('changed_at') else ''}: "
+                f"{dispatch.get('reason') or 'dispatching stopped'}; "
+                "no new claim/take on this device, queue held, "
+                "building Dan undisturbed, reaps continue")
+            return {
+                "decision": "dispatch-stopped", "host": host_name,
+                "slot": f"{host_name} slot {working_now}/{cap}",
+                "used": working_now, "cap": cap,
+                "dispatch": dispatch, "disk_guard": disk_guard,
+                "reap_quarantine": self._reap_quarantine_state(),
+                "reason": reason,
+                "start": {"started": False, "via": "dispatch-stopped",
+                          "decision": "dispatch-stopped", "task_id": "",
+                          "reason": reason},
+                "starts": [{"started": False, "via": "dispatch-stopped",
+                            "decision": "dispatch-stopped", "task_id": "",
+                            "reason": reason}],
+                "sweep": sweep, "takeover": takeover,
+                "reaped_idle_done": reaped_idle,
+                "reaped_dead_slots": reaped_dead,
+                "reaped_wedged": reaped_wedged,
+                "reaped_finished": reaped_finished,
+                "reaped_session_not_ready": reaped_session_not_ready,
+                "account_rotation": rotation,
+                "project_ledger": ledger_cycle,
+                "melisa_sight": sight_cycle,
+                "melisa_audit": audit_cycle,
+            }
         if disk_guard.get("state") == "hard":
             host_name = str(host or self._host()).lower()
             cap = self._slot_cap(host_name)
@@ -3888,7 +4003,12 @@ class MelisaCoordinator:
                 "account_rotation": rotation,
                 "project_ledger": ledger_cycle,
                 "melisa_sight": sight_cycle,
+                "melisa_audit": audit_cycle,
             }
+        try:
+            self.relist_owed_group_subtasks(host=host)
+        except Exception:
+            pass
         dispatch_hold = self._dispatch_hold()
         if dispatch_hold is not None:
             allow = set(dispatch_hold["allow_task_ids"])
@@ -3925,6 +4045,7 @@ class MelisaCoordinator:
                     "account_rotation": rotation,
                     "project_ledger": ledger_cycle,
                     "melisa_sight": sight_cycle,
+                "melisa_audit": audit_cycle,
                 }
         # Owner stop / limbo (Dec 15 2026: "Stop all work on COS. Get
         # Melisa doing her job. Then continue."): limbo.json active holds
@@ -3972,6 +4093,7 @@ class MelisaCoordinator:
                     "account_rotation": rotation,
                     "project_ledger": ledger_cycle,
                     "melisa_sight": sight_cycle,
+                "melisa_audit": audit_cycle,
                 }
             tasks = proof_rows
         # Daily-limit hold (Dec 14 Dell): pane sight of the free-model cap
@@ -4021,6 +4143,7 @@ class MelisaCoordinator:
                 "account_rotation": rotation,
                 "project_ledger": ledger_cycle,
                 "melisa_sight": sight_cycle,
+                "melisa_audit": audit_cycle,
             }
         # Dec 16 14:37 PT churn guard: seats read working only, so
         # 1/6 seated beside 6 panes ordered 5 more Dan into a full
@@ -4096,6 +4219,7 @@ class MelisaCoordinator:
                     "account_rotation": rotation,
                     "project_ledger": ledger_cycle,
                     "melisa_sight": sight_cycle,
+                "melisa_audit": audit_cycle,
                     "disk_guard": disk_guard,
                     "reap_quarantine": self._reap_quarantine_state(),
                 }
@@ -4250,6 +4374,7 @@ class MelisaCoordinator:
         answer["account_rotation"] = rotation
         answer["project_ledger"] = ledger_cycle
         answer["melisa_sight"] = sight_cycle
+        answer["melisa_audit"] = audit_cycle
         answer["disk_guard"] = disk_guard
         answer["reap_quarantine"] = self._reap_quarantine_state()
         # Job 743: supply 0 beside an actionable unproven gate is a named bug/
@@ -4295,6 +4420,118 @@ class MelisaCoordinator:
                                    "reason": alarm}
                 answer["starts"] = [dict(answer["start"])]
         return answer
+
+    def grouping_decision(self, task_id: str, *, host: str | None = None,
+                            supply=None) -> dict:
+        """Melisa's recorded grouping decision for a claimed task.
+
+        Grouped only with benefit evidence (same Part + shared
+        files / dependency / quantified efficiency, both small,
+        prompt in budget); otherwise single with the refusal named.
+        The decision is journaled either way. Dispatch-stopped is
+        honored by the caller before any claim/take: this only
+        decides, it never starts Dan.
+        """
+        name = str(host or self._host()).lower()
+        entries = getattr(self, "_one_list_entries", {}) or {}
+        primary_row = None
+        rows = supply
+        if rows is None:
+            rows = self.approved_supply()
+        candidates = []
+        for row in rows or []:
+            row_id = str(getattr(row, "task_id", "") or
+                         (row.get("task_id") if isinstance(row, dict)
+                          else ""))
+            normalized = slot_grouping.normalize(
+                row, entries.get(row_id))
+            if row_id == task_id:
+                primary_row = normalized
+            elif row_id:
+                candidates.append(normalized)
+        if primary_row is None:
+            entry = entries.get(task_id) or {"task_id": task_id}
+            task = None
+            try:
+                from curator.config import load_settings
+                from curator.tasks import TaskStore
+
+                task = TaskStore(
+                    load_settings().data_dir / "tasks").load(task_id)
+            except Exception:
+                task = None
+            primary_row = slot_grouping.normalize(
+                task if task is not None else entry, entry)
+        decision = slot_grouping.decide(
+            primary_row, candidates, host=name)
+        slot_grouping.record_decision(self.settings.data_dir, decision)
+        return decision
+
+    def relist_owed_group_subtasks(self, *, host: str | None = None) -> list:
+        """Re-list grouped subtasks left open by a partial close.
+
+        Runs only while dispatching is on (the caller checks the
+        toggle first): while stopped the queue is held exactly.
+        A subtask already listed/complete is dropped from owed.
+        """
+        name = str(host or self._host()).lower()
+        folder = Path(self.settings.data_dir) / slot_grouping.GROUPS_DIR_NAME
+        relisted = []
+        if not folder.is_dir():
+            return relisted
+        for path in sorted(folder.glob("*.json")):
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            owed = list(payload.get("relist_owed") or [])
+            if not owed:
+                continue
+            subtasks = {sub.get("task_id"): sub
+                        for sub in payload.get("subtasks") or []}
+            still_owed = []
+            for task_id in owed:
+                sub = subtasks.get(task_id) or {}
+                primary = (payload.get("task_ids") or [""])[0]
+                entry = {
+                    "task_id": task_id,
+                    "title": sub.get("title") or task_id,
+                    "name": sub.get("title") or task_id,
+                    "branch": sub.get("branch") or "",
+                    "part": sub.get("part") or "",
+                    "overall_project": sub.get("overall_project") or "",
+                    "project_id": sub.get("project_id") or "cos",
+                    "allowed_paths": sub.get("allowed_paths") or [],
+                    "acceptance": sub.get("acceptance") or [],
+                    "probe_test": sub.get("probe_test") or "",
+                    "queue_priority": 100,
+                    "group_relist": primary,
+                    "settled_at": now_iso(),
+                    "added_reason": (
+                        "grouped slot partial close: subtask stayed "
+                        "open on its own proof, Melisa re-lists it"),
+                }
+                try:
+                    answer = self._one_list().add(
+                        entry, added_by="melisa", resume=True,
+                        reopen_id=(
+                            f"group-relist-{primary}-{task_id}-"
+                            f"{payload.get('decided_at') or ''}"))
+                except Exception:
+                    answer = {}
+                if answer.get("added") or answer.get("duplicate"):
+                    relisted.append(task_id)
+                else:
+                    still_owed.append(task_id)
+            if still_owed != owed:
+                payload["relist_owed"] = still_owed
+                try:
+                    path.write_text(
+                        json.dumps(payload, indent=2, sort_keys=True),
+                        encoding="utf-8")
+                except OSError:
+                    pass
+        return relisted
 
     def start_claimed(self, answer: dict, *, host: str | None = None) -> dict:
         """Job 472: the task this host just claimed starts Dan now.
@@ -4399,6 +4636,37 @@ class MelisaCoordinator:
                 "reason": lease.get("reason") or "account-lease hold",
             }
         leased_account = str((lease or {}).get("account") or "")
+        # Dec 16 grouping: Melisa decides group-vs-single on benefit
+        # evidence before any take; the decision is journaled either
+        # way. Grouping only on the live one-list path; a grouping
+        # failure downgrades to single, never blocks the slot.
+        grouping = {"grouped": False, "task_ids": [task_id],
+                    "refused_reason": "single: not the live one-list path"}
+        group_secondary = ""
+        if self._task_supply is None and one_list.enabled() \
+                and getattr(self.settings, "batch_worktree", None):
+            try:
+                grouping = self.grouping_decision(task_id, host=name)
+            except Exception as exc:
+                grouping = {"grouped": False, "task_ids": [task_id],
+                            "refused_reason":
+                            f"single: grouping decision failed ({exc})"[:300]}
+            if grouping.get("grouped"):
+                group_secondary = str(grouping["task_ids"][1])
+                try:
+                    claim2 = self.claims.claim(group_secondary, host=name)
+                except Exception as exc:
+                    claim2 = {"claimed": False, "reason": str(exc)}
+                if not claim2.get("claimed"):
+                    grouping = {**grouping, "grouped": False,
+                                "task_ids": [task_id],
+                                "refused_reason":
+                                f"single: grouped candidate "
+                                f"{group_secondary} claim refused "
+                                f"({claim2.get('reason')})"}
+                    slot_grouping.record_decision(
+                        self.settings.data_dir, grouping)
+                    group_secondary = ""
         # One list (Vincent Dec 13): taking the job removes it from the
         # single shared list atomically, before Dan is ordered. A failed
         # take means another Melisa took it first: release and stand down.
@@ -4413,28 +4681,68 @@ class MelisaCoordinator:
                     self.claims.release(task_id, host=name)
                 except Exception:
                     pass
+                if group_secondary:
+                    try:
+                        self.claims.release(group_secondary, host=name)
+                    except Exception:
+                        pass
                 return {"started": False, "via": "one-list", "task_id": task_id,
                         "decision": decision, "code": "one-list-taken-elsewhere",
+                        "grouping": grouping,
                         "reason": f"the {name} Melisa did not take {task_id}: "
                                   f"{taken.get('reason')}; no Dan was ordered"}
             # Job 667: the take-remove is journaled with its host, so the
             # proof names which Melisa took the entry off the list.
             self._record_one_list_take(task_id, name, taken)
+            if group_secondary:
+                try:
+                    taken2 = self._one_list_take(group_secondary, name)
+                except Exception as exc:
+                    taken2 = {"taken": False, "reason": str(exc)}
+                if taken2.get("taken"):
+                    self._record_one_list_take(
+                        group_secondary, name, taken2)
+                    slot_grouping.write_group_record(
+                        self.settings.data_dir, grouping, host=name)
+                else:
+                    # Secondary taken elsewhere: primary still runs
+                    # single; grouping downgrade is recorded, the
+                    # slot is never lost to a grouping race.
+                    try:
+                        self.claims.release(group_secondary, host=name)
+                    except Exception:
+                        pass
+                    grouping = {**grouping, "grouped": False,
+                                "task_ids": [task_id],
+                                "refused_reason":
+                                f"single: grouped candidate "
+                                f"{group_secondary} taken elsewhere "
+                                f"({taken2.get('reason')})"}
+                    slot_grouping.record_decision(
+                        self.settings.data_dir, grouping)
+                    group_secondary = ""
         # Melisa-routed (518): with a batch configured, Melisa herself orders
         # Dan's driver for the task she claimed. The driver authorizes through
         # Melisa's builder step and drives Dan; nobody else orders him.
         if getattr(self.settings, "batch_worktree", None):
             try:
-                ordered = self._order_driver(task_id, host=name,
-                                             account=leased_account)
+                ordered = self._order_driver(
+                    task_id, host=name, account=leased_account,
+                    group_task_ids=(grouping.get("task_ids")
+                                    if group_secondary else None))
             except Exception as exc:
                 self._release_account_lease(task_id)
                 return {"started": False, "via": "melisa-order", "task_id": task_id,
-                        "decision": decision, "reason": f"Melisa could not order Dan's driver: {type(exc).__name__}: {exc}"[:600]}
+                        "decision": decision, "grouping": grouping,
+                        "reason": f"Melisa could not order Dan's driver: {type(exc).__name__}: {exc}"[:600]}
             return {"started": True, "via": "melisa-order", "task_id": task_id,
                     "decision": decision, "driver": ordered,
+                    "grouping": grouping,
                     "account": leased_account, "account_lease": lease,
-                    "reason": f"the {name} Melisa pulled {task_id} and ordered Dan's driver herself"}
+                    "reason": f"the {name} Melisa pulled {task_id} and ordered Dan's driver herself"
+                              + (f" (grouped slot: {grouping.get('reason')})"
+                                 if group_secondary else
+                                 f" (single: {grouping.get('refused_reason')})")}
         job = self._authorized_job_for(task_id)
         if job is None:
             return {
@@ -4657,6 +4965,13 @@ class MelisaCoordinator:
                                 "blocked", "interrupted",
                                 "complete", "failed", "paused"}:
                             continue
+                        # Proven-complete is done: never revive it.
+                        # Proof-incomplete (legacy complete-ev0) listed
+                        # for an unproven gate is still work.
+                        if str(getattr(_task, "state", "")) == "complete":
+                            from curator.tasks import qualifying_evidence as _qe
+                            if _qe(_task) is not None:
+                                continue
                         _task.state = "approved"
                         try:
                             _task.note(
@@ -4668,6 +4983,31 @@ class MelisaCoordinator:
                             pass
                         _task_store.save(_task)
                         local[_tid] = _task
+                except Exception:
+                    pass
+                # Audit promotion supply: a promoted finding entry
+                # minted on Mac is dispatchable on every host;
+                # materialize the approved record from the validated
+                # entry where this host has no copy. Cancelled/
+                # rejected/complete copies never revive (materialize
+                # returns None for them).
+                try:
+                    from curator_team.melisa_audit_promotion import (
+                        materialize_audit_entry_task)
+                    _all_local_audit = {
+                        str(getattr(t, "task_id", "")): t
+                        for t in _task_store.all()}
+                    for _entry in entries:
+                        _tid = str(_entry.get("task_id") or "")
+                        if not _entry.get("audit_finding_id") or (
+                                not _tid) or _tid in local:
+                            continue
+                        if _tid in _all_local_audit:
+                            continue
+                        _task = materialize_audit_entry_task(
+                            _task_store, _entry, host=self._host())
+                        if _task is not None:
+                            local[_tid] = _task
                 except Exception:
                     pass
                 # Dec 16 18:38 PT Mac refill root: same settled-copy
@@ -4694,7 +5034,10 @@ class MelisaCoordinator:
                                 "complete", "blocked", "interrupted",
                                 "failed"}:
                             continue
-                        if getattr(_task, "evidence", None):
+                        # Proof-incomplete may carry non-qualifying
+                        # evidence; only qualifying proof is done.
+                        from curator.tasks import qualifying_evidence as _qe2
+                        if _qe2(_task) is not None:
                             continue
                         _task.state = "approved"
                         try:
@@ -4881,7 +5224,7 @@ class MelisaCoordinator:
         return {line.strip() for line in out.stdout.splitlines() if line.strip()}
 
     def _order_driver(self, task_id: str, *, host: str,
-                      account: str = "") -> dict:
+                      account: str = "", group_task_ids=None) -> dict:
         if self._driver_launcher is not None:
             return dict(self._driver_launcher(task_id, host=host) or {})
         batch = Path(self.settings.batch_worktree)
@@ -4893,6 +5236,12 @@ class MelisaCoordinator:
         env = dict(os.environ)
         env["PYTHONPATH"] = str(batch / "src")
         env["COS_MELISA_ORDER"] = f"{host}:{task_id}"
+        if group_task_ids:
+            # Grouped slot: the manager reads the group record for
+            # the per-subtask prompt/close; ids ride the order too.
+            env["COS_GROUP_TASKS"] = ",".join(group_task_ids)
+            env["COS_GROUP_RECORD"] = str(slot_grouping.group_record_path(
+                self.settings.data_dir, task_id))
         # Fleet account lease: Dan launches under the label Melisa
         # leased for this task on this host -- Mac by
         # FREEBUFF_CONFIG_DIR profile, Dell/Surface by profile HOME.
@@ -4960,6 +5309,24 @@ class MelisaCoordinator:
         and the audit row.
         """
         name = str(host or self._host()).lower()
+        dispatch = self._dispatch_state()
+        if not dispatch.get("enabled"):
+            reason = (
+                f"dispatching stopped by "
+                f"{dispatch.get('changed_by') or 'owner'}: "
+                f"{dispatch.get('reason') or 'dispatching stopped'}; "
+                "no claim made, building Dan undisturbed")
+            return {"decision": "dispatch-stopped", "host": name,
+                    "claimed": False, "claim": {},
+                    "dispatch": dispatch, "reason": reason,
+                    "start": {"started": False,
+                              "via": "dispatch-stopped",
+                              "decision": "dispatch-stopped",
+                              "task_id": "", "reason": reason},
+                    "starts": [{"started": False,
+                                "via": "dispatch-stopped",
+                                "decision": "dispatch-stopped",
+                                "task_id": "", "reason": reason}]}
         if tasks is None:
             tasks = self.approved_supply()
             source = "the one literal list (Curator adds, Melisas remove)"
