@@ -1,0 +1,20 @@
+# COS Melisa on the Dell. Rendered, never installed by COS. Carries no secret.
+[Unit]
+Description=COS Melisa on the dell (drives this host's Dan only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=__CHECKOUT__
+Environment=PYTHONPATH=__CHECKOUT__/src
+Environment=COS_BUILD_HOST=dell
+Environment=COS_BATCH_BRANCH=cos/operational-status-20261203
+Environment=COS_TMUX_SOCKET=cos-dell
+ExecStart=/usr/bin/python3 -m curator_team.cli melisa serve --config __HOME__/.config/cos-team/team.toml
+Restart=always
+RestartSec=5
+KillMode=process
+
+[Install]
+WantedBy=default.target

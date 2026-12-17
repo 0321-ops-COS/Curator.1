@@ -1,0 +1,323 @@
+{
+  "created_at": "2026-12-16T18:21:17Z",
+  "devices": {
+    "dell": {
+      "batch_branch": "cos/operational-status-20261203",
+      "batch_worktree": "~/COS-batch",
+      "bootstrap_steps": [
+        "Fresh checkout of COS.",
+        "Render curator.1/dell/team.dell.toml.template to ~/.config/cos-team/team.toml (0600).",
+        "Render curator.1/dell/cos-melisa.service.template to ~/.config/systemd/user/cos-melisa.service.",
+        "Fill the env file from the Dell's secure storage outside the repo; never commit it.",
+        "Owner step: systemctl --user enable --now cos-melisa.service; loginctl enable-linger $USER."
+      ],
+      "capabilities": [
+        "code",
+        "tests"
+      ],
+      "config_path": "~/.config/cos-team/team.toml",
+      "data_dir": "~/.local/share/cos-team",
+      "freebuff_candidates": [
+        {
+          "exists": false,
+          "path": "~/.local/bin/freebuff"
+        },
+        {
+          "exists": false,
+          "path": "/usr/local/bin/freebuff"
+        },
+        {
+          "exists": false,
+          "path": "/usr/bin/freebuff"
+        },
+        {
+          "exists": false,
+          "path": "~/.npm-global/bin/freebuff"
+        }
+      ],
+      "host": "dell",
+      "melisa_service": "cos-melisa.service",
+      "melisa_service_path": "~/.config/systemd/user/cos-melisa.service",
+      "platform": "systemd",
+      "ports": {
+        "bridge": 8770,
+        "ollama": 11434,
+        "one_list": 8772,
+        "rdp": 3389,
+        "status": 8771,
+        "vnc": 5900,
+        "web": 8765
+      },
+      "radio": "off-air",
+      "secrets": {
+        "ALLOWED_USER_IDS": "device local configuration only; never committed",
+        "DISCORD_TOKEN": "secure storage only: device owner keychain / Windows Credential Manager / Approvals tab; never committed",
+        "freebuff_accounts": "per-device FREEBUFF_CONFIG_DIR labels only; never emails or passwords",
+        "signing_key": "secure storage only: device local ~/.config/cos-team/signing.key or %LOCALAPPDATA%/cos-team/signing.key (0600); never committed"
+      },
+      "service": "cos-melisa.service",
+      "service_path": "~/.config/systemd/user/cos-melisa.service",
+      "services": [
+        "cos-curator-web.service",
+        "cos-status-peer.service",
+        "cos-melisa.service"
+      ],
+      "slots": 2,
+      "thermal_note": "the Dell (i3-10110U, 32GB) runs hot under inference: it builds code and runs tests, and heavy or sustained inference stays on the Mac",
+      "tmux_socket": "cos-dell",
+      "worktree_root": "~/.local/share/cos-team/worktrees"
+    },
+    "mac": {
+      "batch_branch": "cos/operational-status-20261203",
+      "batch_worktree": "~/.local/share/cos-team/worktrees/j-dbafd76556bd",
+      "bootstrap_steps": [
+        "Fresh checkout of COS.",
+        "Render curator.1/mac/team.mac.toml.template to ~/.config/cos-team/team.toml (0600).",
+        "Render curator.1/mac/com.cos.melisa.plist.template to ~/Library/LaunchAgents/com.cos.melisa.plist.",
+        "Fill the env file from the Mac keychain outside the repo; never commit it.",
+        "Owner step: launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.cos.melisa.plist, then kickstart com.cos.melisa."
+      ],
+      "capabilities": [
+        "code",
+        "tests",
+        "xcode"
+      ],
+      "config_path": "~/.config/cos-team/team.toml",
+      "data_dir": "~/.local/share/cos-team",
+      "freebuff_candidates": [
+        {
+          "exists": false,
+          "path": "/opt/homebrew/bin/freebuff"
+        },
+        {
+          "exists": false,
+          "path": "~/.local/bin/freebuff"
+        },
+        {
+          "exists": false,
+          "path": "/usr/local/bin/freebuff"
+        }
+      ],
+      "host": "mac",
+      "melisa_service": "com.hustler.macbuilder",
+      "melisa_service_path": "~/Library/LaunchAgents/com.hustler.macbuilder.plist",
+      "platform": "launchd",
+      "ports": {
+        "bridge": 8770,
+        "ollama": 11434,
+        "one_list": 8772,
+        "rdp": 3389,
+        "status": 8771,
+        "vnc": 5900,
+        "web": 8765
+      },
+      "radio": "off-air",
+      "secrets": {
+        "ALLOWED_USER_IDS": "device local configuration only; never committed",
+        "DISCORD_TOKEN": "secure storage only: device owner keychain / Windows Credential Manager / Approvals tab; never committed",
+        "freebuff_accounts": "per-device FREEBUFF_CONFIG_DIR labels only; never emails or passwords",
+        "signing_key": "secure storage only: device local ~/.config/cos-team/signing.key or %LOCALAPPDATA%/cos-team/signing.key (0600); never committed"
+      },
+      "service": "com.hustler.macbuilder",
+      "service_path": "~/Library/LaunchAgents/com.hustler.macbuilder.plist",
+      "services": [
+        "com.cos.curator-web",
+        "com.cos.status-peer",
+        "com.cos.melisa",
+        "com.hustler.macbuilder"
+      ],
+      "slots": 3,
+      "thermal_note": "the Mac keeps heavy and sustained inference; it also builds",
+      "tmux_socket": "macbuilder",
+      "worktree_root": "~/.local/share/cos-team/worktrees"
+    },
+    "surface": {
+      "batch_branch": "cos/operational-status-20261203",
+      "batch_worktree": "~/COS-batch",
+      "bootstrap_steps": [
+        "Fresh checkout of COS.",
+        "Render curator.1/surface/team.surface.toml.template to %LOCALAPPDATA%\\cos-team\\team.toml.",
+        "Render curator.1/surface/cos-melisa.ps1.template to %LOCALAPPDATA%\\cos-team\\cos-melisa.ps1.",
+        "Fill the env file from the Surface's secure storage (Approvals tab or Credential Manager) outside the repo; never commit it.",
+        "Owner step: schtasks /Create /TN \"COS-Melisa\" /SC ONLOGON /RL LIMITED ...; schtasks /Run /TN \"COS-Melisa\"."
+      ],
+      "capabilities": [
+        "code",
+        "tests"
+      ],
+      "config_path": "~/AppData/Local/cos-team/team.toml",
+      "data_dir": "~/AppData/Local/cos-team",
+      "freebuff_candidates": [
+        {
+          "exists": false,
+          "path": "~/AppData/Roaming/npm/freebuff.cmd"
+        },
+        {
+          "exists": false,
+          "path": "~/AppData/Roaming/npm/freebuff"
+        },
+        {
+          "exists": false,
+          "path": "~/AppData/Local/Programs/freebuff/freebuff.exe"
+        },
+        {
+          "exists": false,
+          "path": "~/.npm-global/bin/freebuff"
+        }
+      ],
+      "host": "surface",
+      "melisa_service": "COS-Melisa",
+      "melisa_service_path": "~/AppData/Local/cos-team/cos-melisa.ps1",
+      "platform": "windows",
+      "ports": {
+        "bridge": 8770,
+        "ollama": 11434,
+        "one_list": 8772,
+        "rdp": 3389,
+        "status": 8771,
+        "vnc": 5900,
+        "web": 8765
+      },
+      "radio": "off-air",
+      "secrets": {
+        "ALLOWED_USER_IDS": "device local configuration only; never committed",
+        "DISCORD_TOKEN": "secure storage only: device owner keychain / Windows Credential Manager / Approvals tab; never committed",
+        "freebuff_accounts": "per-device FREEBUFF_CONFIG_DIR labels only; never emails or passwords",
+        "signing_key": "secure storage only: device local ~/.config/cos-team/signing.key or %LOCALAPPDATA%/cos-team/signing.key (0600); never committed"
+      },
+      "service": "COS-Melisa",
+      "service_path": "~/AppData/Local/cos-team/cos-melisa.ps1",
+      "services": [
+        "COS-Melisa",
+        "COS-Status-Web",
+        "COS-Status-Peer"
+      ],
+      "slots": 3,
+      "thermal_note": "the Surface Book 2 (i7-8650U, 16GB) is a 2017 laptop on WiFi: it builds code and runs tests only, heavy or sustained inference stays on the Mac, and a build that throttles or risks the machine is stopped and recorded",
+      "tmux_socket": "cos-surface",
+      "worktree_root": "~/AppData/Local/cos-team/worktrees"
+    }
+  },
+  "duplicates": [],
+  "duplicates_deduped": 0,
+  "file_count": 11,
+  "files": [
+    {
+      "age_seconds": 0.0,
+      "head": "a9ddcad135c15822668dc7c5d0f6757f59d8b2a8",
+      "kind": "doc",
+      "path": "curator.1/README.md",
+      "sha256": "3a3e316229f033fe9e6a34978ff0f874e8581ca568d86d5cb45451fadceb9df9",
+      "size": 3619,
+      "source_at": "2026-12-16T18:21:17Z",
+      "source_host": "shared"
+    },
+    {
+      "age_seconds": 0.0,
+      "head": "a9ddcad135c15822668dc7c5d0f6757f59d8b2a8",
+      "kind": "doc",
+      "path": "curator.1/bootstrap.md",
+      "sha256": "bf2dcf29ba4b47e76453d8fd6ece8c413c4b6df1784e6051968d3e3f2122a0f9",
+      "size": 3253,
+      "source_at": "2026-12-16T18:21:17Z",
+      "source_host": "shared"
+    },
+    {
+      "age_seconds": 0.0,
+      "head": "a9ddcad135c15822668dc7c5d0f6757f59d8b2a8",
+      "kind": "service-template",
+      "path": "curator.1/dell/cos-melisa.service.template",
+      "sha256": "81c721d6125b4c57b31793fe126de0a5676c2f8b4d62515db32f7144ae2d4e0e",
+      "size": 615,
+      "source_at": "2026-12-16T18:21:17Z",
+      "source_host": "dell"
+    },
+    {
+      "age_seconds": 0.0,
+      "head": "a9ddcad135c15822668dc7c5d0f6757f59d8b2a8",
+      "kind": "env-template",
+      "path": "curator.1/dell/team.dell.env.template",
+      "sha256": "ebfacb7449ed5eb09c08126368b5adef9fa4dd361380222a2bd694f3e7fc3527",
+      "size": 248,
+      "source_at": "2026-12-16T18:21:17Z",
+      "source_host": "dell"
+    },
+    {
+      "age_seconds": 0.0,
+      "head": "a9ddcad135c15822668dc7c5d0f6757f59d8b2a8",
+      "kind": "config-template",
+      "path": "curator.1/dell/team.dell.toml.template",
+      "sha256": "6983ff7d0aa6b0c3d252d45bf813e5b3a24164a8fb05e0901a5fc1fc9b7d6e4a",
+      "size": 778,
+      "source_at": "2026-12-16T18:21:17Z",
+      "source_host": "dell"
+    },
+    {
+      "age_seconds": 0.0,
+      "head": "a9ddcad135c15822668dc7c5d0f6757f59d8b2a8",
+      "kind": "service-template",
+      "path": "curator.1/mac/com.cos.melisa.plist.template",
+      "sha256": "9a7ddbfe440534b5158820c1e1aad70a4b19aae48a44a6ab2fc2be1a03ffc6b1",
+      "size": 1067,
+      "source_at": "2026-12-16T18:21:17Z",
+      "source_host": "mac"
+    },
+    {
+      "age_seconds": 0.0,
+      "head": "a9ddcad135c15822668dc7c5d0f6757f59d8b2a8",
+      "kind": "env-template",
+      "path": "curator.1/mac/team.mac.env.template",
+      "sha256": "0030c94d4c70167821c7ca728d130b74eebd3e9184f7b3be92531927d53571fc",
+      "size": 247,
+      "source_at": "2026-12-16T18:21:17Z",
+      "source_host": "mac"
+    },
+    {
+      "age_seconds": 0.0,
+      "head": "a9ddcad135c15822668dc7c5d0f6757f59d8b2a8",
+      "kind": "config-template",
+      "path": "curator.1/mac/team.mac.toml.template",
+      "sha256": "facc24c9d7f1ffcdf6093098e163820669705a63e72cdbd4657a7f42cb020b3d",
+      "size": 810,
+      "source_at": "2026-12-16T18:21:17Z",
+      "source_host": "mac"
+    },
+    {
+      "age_seconds": 0.0,
+      "head": "a9ddcad135c15822668dc7c5d0f6757f59d8b2a8",
+      "kind": "service-template",
+      "path": "curator.1/surface/cos-melisa.ps1.template",
+      "sha256": "4ea03364160fd8af6a55e9c05c8dc18eefbccd7c29cb1b8567471228a76826d0",
+      "size": 432,
+      "source_at": "2026-12-16T18:21:17Z",
+      "source_host": "surface"
+    },
+    {
+      "age_seconds": 0.0,
+      "head": "a9ddcad135c15822668dc7c5d0f6757f59d8b2a8",
+      "kind": "env-template",
+      "path": "curator.1/surface/team.surface.env.template",
+      "sha256": "e030063f6bdd5d2b0f67cfb356e7ec927c970cc38e991569014b0db2123c1ae5",
+      "size": 249,
+      "source_at": "2026-12-16T18:21:17Z",
+      "source_host": "surface"
+    },
+    {
+      "age_seconds": 0.0,
+      "head": "a9ddcad135c15822668dc7c5d0f6757f59d8b2a8",
+      "kind": "config-template",
+      "path": "curator.1/surface/team.surface.toml.template",
+      "sha256": "394f8440dd72eb6770b8e0fa4972f6347a6abb9fa1afcb644287362f8ac376c5",
+      "size": 802,
+      "source_at": "2026-12-16T18:21:17Z",
+      "source_host": "surface"
+    }
+  ],
+  "gate": "curator1-team-setup",
+  "head": "a9ddcad135c15822668dc7c5d0f6757f59d8b2a8",
+  "job": "812",
+  "kind": "curator1-team-manifest",
+  "missing": [],
+  "section": "curator.1",
+  "source_host": "repo"
+}

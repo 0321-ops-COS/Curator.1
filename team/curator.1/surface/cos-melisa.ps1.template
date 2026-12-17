@@ -1,0 +1,8 @@
+# COS Melisa on the Surface. Rendered, not installed; it carries no secret.
+# The Surface's Melisa drives the Surface's Dan only.
+$env:PYTHONPATH = "__CHECKOUT__\src"
+$env:COS_BUILD_HOST = "surface"
+$env:COS_BATCH_BRANCH = "cos/operational-status-20261203"
+$env:COS_TMUX_SOCKET = "cos-surface"
+Set-Location -LiteralPath "__CHECKOUT__"
+& "python" -m curator_team.cli melisa serve --config "__HOME__/AppData/Local/cos-team/team.toml"

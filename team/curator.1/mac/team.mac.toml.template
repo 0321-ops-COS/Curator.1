@@ -1,0 +1,28 @@
+# COS team config — Mac. Rendered from curator.1/mac/team.mac.toml.template.
+# Sanitized template: no secret value is in this file.
+[team]
+host = "mac"
+data_dir = "__HOME__/.local/share/cos-team"
+worktree_root = "__HOME__/.local/share/cos-team/worktrees"
+audit = "__HOME__/.local/share/cos-team/audit/events.jsonl"
+key = "__HOME__/.config/cos-team/signing.key"
+builder_name = "dan"
+max_worktrees = 3
+batch_branch = "cos/operational-status-20261203"
+batch_worktree = "__HOME__/.local/share/cos-team/worktrees/j-dbafd76556bd"
+
+[team.bridge]
+host = "127.0.0.1"
+port = 8770
+
+[team.status]
+role = "mac"
+service_url = "http://127.0.0.1:8765"
+ollama_url = "http://127.0.0.1:11434"
+listen_host = "127.0.0.1"
+listen_port = 8771
+peer_port = 8771
+
+[projects.cos]
+repository = "0321-ops-COS/COS"
+default_branch = "main"

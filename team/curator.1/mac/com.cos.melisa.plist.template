@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- COS Melisa on the Mac. Rendered, never installed by COS. Carries no secret. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.cos.melisa</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>-m</string>
+    <string>curator_team.cli</string>
+    <string>melisa</string>
+    <string>serve</string>
+    <string>--config</string>
+    <string>__HOME__/.config/cos-team/team.toml</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>__CHECKOUT__</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PYTHONPATH</key>
+    <string>__CHECKOUT__/src</string>
+    <key>COS_BUILD_HOST</key>
+    <string>mac</string>
+    <key>COS_BATCH_BRANCH</key>
+    <string>cos/operational-status-20261203</string>
+    <key>COS_TMUX_SOCKET</key>
+    <string>macbuilder</string>
+  </dict>
+</dict>
+</plist>
